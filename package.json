@@ -36,6 +36,10 @@
   ],
   "author": "Lamplighter Labs",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lamplighter-labs/pi-durable-rg"
+  },
   "peerDependencies": {
     "@earendil-works/chord": "1.12.0",
     "@earendil-works/pi-durable": "1.12.0",

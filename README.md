@@ -127,3 +127,13 @@ npm pack --dry-run
 ```
 
 The tarball contains only the compiled module and declarations in `dist/`, `package.json`, `README.md`, and `LICENSE`.
+
+## Releases
+
+Run the Release workflow from `main`. It builds and tests one tarball. The workflow summary lists its version and SHA-256 checksum.
+
+Keep `NPM_RELEASE_ENABLED` unset until the repository is public and the `npm-release` environment requires an independent reviewer. Then set it to `true`. With the switch unset, the workflow can build a tarball but cannot stage it or create a release.
+
+For the first release, select `bootstrap`. After approval to create the public npm package, stage the downloaded tarball once with a local, stage-only npm token. Staging creates a public `0.0.0-stage` placeholder. Revoke the token after the attempt and before approving the staged version on npm.
+
+For later releases, select `stage`. The workflow uses npm trusted publishing to stage the tarball without a stored token. Review and approve it on npm with two-factor authentication. Then approve the `npm-release` deployment for the GitHub release job. That job checks that npm published the same tarball before it creates the tag and release.

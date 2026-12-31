@@ -41,6 +41,7 @@ test("packed tarball has only intended files, licensing credit, and loads in a c
     const packedManifest = JSON.parse(run("tar", ["-xOf", tarball, "package/package.json"], workspace));
     assert.equal(packedManifest.name, "@lamplighter-labs/pi-durable-rg");
     assert.equal(packedManifest.license, "MIT");
+    assert.equal(packedManifest.repository.url, "https://github.com/lamplighter-labs/pi-durable-rg");
     assert.equal(packedManifest.engines.node, ">=24.22.3");
     assert.equal(packedManifest.peerDependencies["@earendil-works/pi-durable"], "1.12.0");
     assert.equal(packedManifest.peerDependencies["@earendil-works/pi-schema"], "1.12.0");

@@ -1,0 +1,133 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Stage with trusted publishing, or prepare the first tarball for manual staging
+        type: choice
+        options: [stage, bootstrap]
+        default: stage
+        required: true
+permissions: {}
+defaults:
+  run:
+    shell: bash
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'lamplighter-labs/pi-durable-rg' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      node-version: ${{ steps.setup.outputs.node-version }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.pack.outputs.version }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup-check
+      - run: ./check
+      - name: Build and verify the release tarball
+        id: pack
+        run: |
+          version=$(jq -er '.version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' package.json)
+          mkdir -p release
+          archive=$(npm pack --ignore-scripts --pack-destination release --json | jq -er '.[0].filename')
+          mv -- "release/$archive" release/package.tgz
+          diff -u <(printf '%s\n' package/LICENSE package/README.md \
+            package/dist/index.d.ts package/dist/index.js \
+            package/dist/results.d.ts package/dist/results.js package/package.json) \
+            <(tar -tzf release/package.tgz | LC_ALL=C sort)
+          metadata=$(tar -xOf release/package.tgz package/package.json \
+            | jq -er '[.name, .version, .repository.url] | @tsv')
+          expected=$(printf '@lamplighter-labs/pi-durable-rg\t%s\thttps://github.com/lamplighter-labs/pi-durable-rg' "$version")
+          [[ "$metadata" == "$expected" ]]
+          sha256=$(sha256sum release/package.tgz | cut -d ' ' -f 1)
+          printf 'version=%s\nsha256=%s\n' "$version" "$sha256" >> "$GITHUB_OUTPUT"
+          printf 'Package version: %s\n\nTarball SHA-256: %s\n' "$version" "$sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: npm-package-${{ github.run_attempt }}
+          path: release/package.tgz
+          if-no-files-found: error
+          retention-days: 7
+  stage:
+    if: inputs.mode == 'stage' && vars.NPM_RELEASE_ENABLED == 'true'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: npm-release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ needs.build.outputs.node-version }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: release
+      - name: Stage with npm trusted publishing
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          printf '%s  release/package.tgz\n' "$SHA256" | sha256sum --check
+          curl --fail --silent --show-error "https://api.github.com/repos/$GITHUB_REPOSITORY" \
+            | jq -e '.visibility == "public"' > /dev/null
+          npm stage publish ./release/package.tgz --access public --ignore-scripts \
+            --registry https://registry.npmjs.org/ --logs-max=0
+  github-release:
+    if: >-
+      ${{ !cancelled() && vars.NPM_RELEASE_ENABLED == 'true' && needs.build.result == 'success'
+      && (needs.stage.result == 'success' || (inputs.mode == 'bootstrap' && needs.stage.result == 'skipped')) }}
+    needs: [build, stage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: npm-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: release
+      - name: Verify the npm publication
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          printf '%s  release/package.tgz\n' "$SHA256" | sha256sum --check
+          curl --fail --silent --show-error "https://api.github.com/repos/$GITHUB_REPOSITORY" \
+            | jq -e '.visibility == "public"' > /dev/null
+          if ! integrity=$(curl --fail --silent --show-error \
+            "https://registry.npmjs.org/@lamplighter-labs%2Fpi-durable-rg/$VERSION" | jq -er '.dist.integrity'); then
+            echo 'Approve the staged version on npm before creating the GitHub release.' >&2
+            exit 1
+          fi
+          actual="sha512-$(openssl dgst -sha512 -binary release/package.tgz | openssl base64 -A)"
+          if [[ "$actual" != "$integrity" ]]; then
+            echo 'The published npm tarball does not match the reviewed artifact.' >&2
+            exit 1
+          fi
+      - name: Create the matching GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          existing=$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY.git" \
+            "refs/tags/$tag" "refs/tags/$tag^{}")
+          if [[ -n "$existing" ]]; then
+            echo 'Release tag already exists. Verify it manually before continuing.' >&2
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
