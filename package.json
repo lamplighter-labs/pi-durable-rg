@@ -1,0 +1,53 @@
+{
+  "name": "@lamplighter-labs/pi-durable-rg",
+  "version": "0.1.0",
+  "description": "Durable Pi extension exposing ripgrep as a bounded exact-search tool.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "keywords": [
+    "pi",
+    "pi-durable",
+    "pi-extension",
+    "ripgrep",
+    "rg",
+    "search"
+  ],
+  "author": "Lamplighter Labs",
+  "license": "MIT",
+  "peerDependencies": {
+    "@earendil-works/chord": "1.12.0",
+    "@earendil-works/pi-durable": "1.12.0",
+    "@earendil-works/pi-schema": "1.12.0"
+  },
+  "devDependencies": {
+    "@earendil-works/chord": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-durable": "1.12.0",
+    "@earendil-works/pi-schema": "1.12.0",
+    "@types/node": "24.19.5",
+    "tsx": "4.23.18",
+    "typescript": "7.1.2"
+  }
+}

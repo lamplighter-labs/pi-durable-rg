@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REQUIRED="24.22.3"
+SCRIPT="${BASH_SOURCE[0]}"
+if [[ "$SCRIPT" == */* ]]; then
+  ROOT="${SCRIPT%/*}"
+else
+  ROOT="."
+fi
+ROOT="$(cd "$ROOT" && pwd)"
+cd "$ROOT"
+
+run_checks() {
+  npm ci
+  npm run build
+  npm test
+}
+
+if command -v mise >/dev/null 2>&1; then
+  if mise_version="$(mise exec -- node --version 2>/dev/null)" && [ "$mise_version" = "v$REQUIRED" ]; then
+    exec mise exec -- bash -c 'set -euo pipefail; npm ci; npm run build; npm test'
+  fi
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "pi-durable-rg check requires Node v$REQUIRED, but no system node was found on PATH. Install Node $REQUIRED (for example with 'mise install') and retry." >&2
+  exit 1
+fi
+
+found="$(node --version 2>/dev/null || true)"
+if [ "$found" != "v$REQUIRED" ]; then
+  echo "pi-durable-rg check requires Node v$REQUIRED; found ${found:-an unreadable version} at $(command -v node). Use mise with mise.toml, or install Node $REQUIRED and put it first on PATH." >&2
+  exit 1
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "pi-durable-rg check requires npm alongside Node v$REQUIRED, but npm was not found on PATH." >&2
+  exit 1
+fi
+
+run_checks
